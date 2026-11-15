@@ -27,5 +27,7 @@
     <Reference Include="System.Net.Http" />
     <EmbeddedResource Include="res\ocr.ps1" LogicalName="ocr.ps1" />
     <EmbeddedResource Include="res\CopyVistaIcon.png" LogicalName="CopyVistaIcon.png" />
+    <EmbeddedResource Include="res\u2netp.onnx" LogicalName="u2netp.onnx" />
+    <EmbeddedResource Include="res\onnx.ps1" LogicalName="onnx.ps1" />
   </ItemGroup>
 </Project>

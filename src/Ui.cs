@@ -144,6 +144,7 @@ namespace CopyVista
                         using (var rp = Gfx.Round(new RectangleF(8, 8, 12, 12), 2)) g.DrawPath(p, rp);
                         g.DrawLines(p, Pts(4, 16, 4, 4, 16, 4, 16, 8)); break;
                     case "save": g.DrawLine(p, 12, 4, 12, 15); g.DrawLines(p, Pts(7.5f, 10.5f, 12, 15, 16.5f, 10.5f)); g.DrawLine(p, 5, 19, 19, 19); break;
+                    case "wand": g.DrawLine(p, 5, 19, 14, 10); g.DrawLine(p, 12.5f, 7.5f, 16.5f, 11.5f); g.DrawLine(p, 17, 3, 17, 6); g.DrawLine(p, 15.5f, 4.5f, 18.5f, 4.5f); g.DrawLine(p, 20, 9, 20, 11); g.DrawLine(p, 19, 10, 21, 10); g.DrawLine(p, 6, 5, 6, 7); g.DrawLine(p, 5, 6, 7, 6); break;
                     case "close": g.DrawLine(p, 6, 6, 18, 18); g.DrawLine(p, 18, 6, 6, 18); break;
                     case "plus": g.DrawLine(p, 12, 6, 12, 18); g.DrawLine(p, 6, 12, 18, 12); break;
                     case "minus": g.DrawLine(p, 6, 12, 18, 12); break;
@@ -173,7 +174,7 @@ namespace CopyVista
 
         public static string ForTool(string id)
         {
-            switch (id) { case "rectangle": return "rect"; case "color": return "palette"; default: return id; }
+            switch (id) { case "rectangle": return "rect"; case "color": return "palette"; case "cutOut": return "wand"; default: return id; }
         }
     }
 

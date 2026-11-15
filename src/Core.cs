@@ -228,6 +228,7 @@ namespace CopyVista
             new ToolbarItem { Id = "color", Title = "Colours", Group = "tools" },
             new ToolbarItem { Id = "aspect", Title = "Aspect ratio", Group = "tools" },
             new ToolbarItem { Id = "undo", Title = "Undo", Group = "actions" },
+            new ToolbarItem { Id = "cutOut", Title = "Cut out", Group = "actions" },
             new ToolbarItem { Id = "copy", Title = "Copy", Group = "actions" },
             new ToolbarItem { Id = "save", Title = "Save", Group = "actions" },
             new ToolbarItem { Id = "close", Title = "Close", Group = "actions" },

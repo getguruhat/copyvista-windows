@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace CopyVista
@@ -137,6 +138,7 @@ namespace CopyVista
         bool paletteOpen, aspectOpen, quiet; string hint, notice; PointF? widthHud; DateTime hudUntil;
         List<Btn> btns = new List<Btn>(); List<RectangleF> cards = new List<RectangleF>(); Btn hoverBtn; Point mouse;
         Ann textAnn; float wheelAcc;
+        Bitmap cutout; Rectangle cutoutRect; bool cutoutBusy; public Task CutoutTask = Task.FromResult(0);
 
         public OverlayForm(Screen display, Bitmap snapshot, string hint)
         {
@@ -181,9 +183,13 @@ namespace CopyVista
             g.DrawString(text, f, Brushes.White, r.X + 8 * Ds, r.Y + 3 * Ds);
         }
 
+        /// <summary>Light grey and white squares behind a cut-out, so the transparent parts show.</summary>
         void Checker(Graphics g, RectangleF r)
         {
-            // a cut-out preview is not offered on Windows; the helper stays for a future Cut out
+            float size = 10 * Ds; g.FillRectangle(Brushes.White, r);
+            using (var b = new SolidBrush(Color.FromArgb(219, 219, 219)))
+                for (int row = 0; r.Y + row * size < r.Bottom; row++)
+                    for (float x = r.X + (row % 2 == 0 ? 0 : size); x < r.Right; x += size * 2) g.FillRectangle(b, x, r.Y + row * size, size, size);
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -205,6 +211,7 @@ namespace CopyVista
                 using (var b = new SolidBrush(Color.FromArgb(128, 0, 0, 0))) g.FillPath(b, dim);
             }
             var st = g.Save(); g.SetClip(sel);
+            if (cutout != null) { Checker(g, sel); g.InterpolationMode = InterpolationMode.NearestNeighbor; g.DrawImage(cutout, cutoutRect); g.InterpolationMode = InterpolationMode.HighQualityBicubic; }
             foreach (var a in anns) a.Draw(g, snap);
             if (cur != null)
             {
@@ -289,6 +296,12 @@ namespace CopyVista
             return (g, r, hover) =>
             {
                 var t = Theme.Current; var fg = style == "solid" ? Color.White : t.Accent;
+                if (style == "toggle")
+                {
+                    bool on = cutout != null || cutoutBusy;
+                    if (on || hover) using (var p = Gfx.Round(r, 9 * Ds)) using (var b = new SolidBrush(on ? A(t.Accent, 41) : t.Control)) g.FillPath(b, p);
+                    fg = on ? t.Accent : t.Text;
+                }
                 if (style == "solid" || style == "tint")
                     using (var p = Gfx.Round(r, r.Height / 2)) using (var b = new SolidBrush(style == "solid" ? (hover ? Theme.Mix(t.Accent, Color.White, 0.1f) : t.Accent) : A(t.Accent, hover ? 56 : 31))) g.FillPath(b, p);
                 var f = Fonts.Semi(13 * Ds); var sz = g.MeasureString(label, f);
@@ -311,6 +324,7 @@ namespace CopyVista
             // actions: undo | copy | save | close
             var acts = new List<Tuple<string, float>>();
             if (ToolbarItem.Shown("undo")) acts.Add(Tuple.Create("undo", 29 * ds));
+            if (ToolbarItem.Shown("cutOut")) acts.Add(Tuple.Create("cutout", 96 * ds));
             if (ToolbarItem.Shown("copy")) acts.Add(Tuple.Create("copy", 72 * ds));
             if (ToolbarItem.Shown("save")) acts.Add(Tuple.Create("save", 72 * ds));
             if (ToolbarItem.Shown("close")) acts.Add(Tuple.Create("close", 29 * ds));
@@ -368,6 +382,7 @@ namespace CopyVista
                     switch (id)
                     {
                         case "undo": AddBtn(id, "Undo (Ctrl+Z)", r, Undo, IconPaint("undo", null)); break;
+                        case "cutout": AddBtn(id, "Remove the background around the main subject (on-device u2netp model)", r, ToggleCutout, LabelPaint("wand", "Cut out", "toggle")); break;
                         case "copy": AddBtn(id, "Copy to clipboard (Ctrl+C)", r, () => Finish(OverlayAction.Copy), LabelPaint("copy", "Copy", "tint")); break;
                         case "save": AddBtn(id, "Save with a name from what is in it (Ctrl+S)", r, () => Finish(OverlayAction.Save), LabelPaint("save", "Save", "solid")); break;
                         default: AddBtn(id, "Close (Esc)", r, () => Finish(OverlayAction.Cancel), IconPaint("close", null)); break;
@@ -476,10 +491,10 @@ namespace CopyVista
             if (phase == Phase.Idle) { BeginSelection(p); return; }
             if (phase != Phase.Editing) return;
             var h = HandleAt(p);
-            if (h != null) { drag = DragKind.Resize; dragHandle = h; dragOrig = sel; return; }
+            if (h != null) { cutout = null; drag = DragKind.Resize; dragHandle = h; dragOrig = sel; return; }
             if (tool == "move")
             {
-                if (sel.Contains(p)) { drag = DragKind.Move; dragFrom = p; dragOrig = sel; }
+                if (sel.Contains(p)) { cutout = null; drag = DragKind.Move; dragFrom = p; dragOrig = sel; }
                 else { anns.Clear(); BeginSelection(p); }
                 return;
             }
@@ -491,7 +506,7 @@ namespace CopyVista
 
         void BeginSelection(PointF p)
         {
-            phase = Phase.Selecting; quiet = false; drag = DragKind.Select; anchor = p; sel = new RectangleF(p.X, p.Y, 0, 0);
+            phase = Phase.Selecting; quiet = false; cutout = null; drag = DragKind.Select; anchor = p; sel = new RectangleF(p.X, p.Y, 0, 0);
             if (SelectionBegan != null) SelectionBegan();
             Invalidate();
         }
@@ -520,6 +535,7 @@ namespace CopyVista
 
         void SetLocked(PointF center, float width, float r)
         {
+            cutout = null;
             float w = Math.Max(20, Math.Min(Math.Min(width, Width), Height * r)), h = w / r;
             sel = new RectangleF(Math.Min(Math.Max(center.X - w / 2, 0), Width - w), Math.Min(Math.Max(center.Y - h / 2, 0), Height - h), w, h);
             Invalidate();
@@ -640,8 +656,41 @@ namespace CopyVista
         void Undo()
         {
             if (textAnn != null) { textAnn = null; Invalidate(); return; }
+            if (anns.Count == 0 && cutout != null) { ToggleCutout(); return; }
             if (anns.Count > 0) anns.RemoveAt(anns.Count - 1);
             Invalidate();
+        }
+
+        /// <summary>Removes the background around the main subject in the selection (or puts it back).</summary>
+        void ToggleCutout()
+        {
+            CommitText();
+            if (cutout != null) { cutout.Dispose(); cutout = null; Invalidate(); return; }
+            if (phase != Phase.Editing || cutoutBusy) return;
+            var rect = Rectangle.Intersect(Rectangle.Round(sel), new Rectangle(0, 0, snap.Width, snap.Height));
+            if (rect.Width < 2 || rect.Height < 2) return;
+            cutoutBusy = true; Say("Removing background…", 0);
+            CutoutTask = RunCutout(rect);
+        }
+
+        async Task RunCutout(Rectangle rect)
+        {
+            Bitmap result = null; string problem = null;
+            try { using (var crop = Render(false)) result = await Cutout.Remove(crop); } catch (Exception e) { problem = e.Message; }
+            cutoutBusy = false;
+            if (IsDisposed) { if (result != null) result.Dispose(); return; }
+            if (problem != null) Say("Cut out unavailable: " + problem, 3500);
+            else if (result == null) Say("No subject found", 1600);
+            else if (Rectangle.Round(sel) == rect) { cutout = result; cutoutRect = rect; Say(null, 0); }
+            else { result.Dispose(); Say(null, 0); }
+            Invalidate();
+        }
+
+        void Say(string text, int ms)
+        {
+            notice = text; Invalidate();
+            if (text == null || ms <= 0) return;
+            var t = new Timer { Interval = ms }; t.Tick += (s, e) => { t.Stop(); t.Dispose(); if (notice == text) { notice = null; Invalidate(); } }; t.Start();
         }
 
         // ------------------------------------------------------------------ text tool
@@ -692,7 +741,8 @@ namespace CopyVista
             var b = new Bitmap(Math.Max(1, r.Width), Math.Max(1, r.Height), PixelFormat.Format32bppArgb);
             using (var g = Graphics.FromImage(b))
             {
-                g.DrawImage(snap, new Rectangle(0, 0, r.Width, r.Height), r, GraphicsUnit.Pixel);
+                if (annotated && cutout != null && cutoutRect == r) g.DrawImage(cutout, 0, 0, r.Width, r.Height);
+                else g.DrawImage(snap, new Rectangle(0, 0, r.Width, r.Height), r, GraphicsUnit.Pixel);
                 if (annotated)
                 {
                     g.TranslateTransform(-r.X, -r.Y);
@@ -748,11 +798,11 @@ namespace CopyVista
         {
             return new Dictionary<string, object> { { "phase", phase.ToString() }, { "x", sel.X }, { "y", sel.Y }, { "w", sel.Width }, { "h", sel.Height }, { "tool", tool },
                 { "annotations", anns.Count }, { "color", ColorTranslator.ToHtml(color) }, { "aspect", aspect }, { "zoom", zoom }, { "units", units },
-                { "paletteOpen", paletteOpen }, { "aspectOpen", aspectOpen }, { "ds", Ds }, { "width", Width }, { "height", Height }, { "buttons", btns.Count } };
+                { "cutout", cutout != null }, { "cutoutBusy", cutoutBusy }, { "paletteOpen", paletteOpen }, { "aspectOpen", aspectOpen }, { "ds", Ds }, { "width", Width }, { "height", Height }, { "buttons", btns.Count } };
         }
 
         public Bitmap Screenshot() { var b = new Bitmap(Width, Height); DrawToBitmap(b, new Rectangle(0, 0, Width, Height)); return b; }
 
-        protected override void Dispose(bool disposing) { if (disposing && snap != null) snap.Dispose(); base.Dispose(disposing); }
+        protected override void Dispose(bool disposing) { if (disposing) { if (snap != null) snap.Dispose(); if (cutout != null) cutout.Dispose(); } base.Dispose(disposing); }
     }
 }

@@ -4,7 +4,7 @@
 # One 3 MB exe, no runtime to ship. Every run uses a fresh folder in the VM, so nothing stale or locked from an earlier run can leak in.
 # Usage: scripts/vm-test.sh [--e2e] ["VM name"]
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")"
 FLAG="--selftest"; [ "${1:-}" = "--e2e" ] && { FLAG="--e2e"; shift; }
 NAME="${1:-Windows 11 ARM}"; USER_NAME="Andre"
 VMRUN="/Applications/VMware Fusion.app/Contents/Public/vmrun"

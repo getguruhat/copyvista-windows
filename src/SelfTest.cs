@@ -156,6 +156,22 @@ namespace CopyVista
             return b;
         }
 
+        /// <summary>A clear subject on a plain background: a red apple with a leaf on a pale blue gradient.</summary>
+        public static void DrawSubject(Graphics g, int w, int h)
+        {
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using (var bg = new System.Drawing.Drawing2D.LinearGradientBrush(new Rectangle(0, 0, w, h), Color.FromArgb(214, 232, 247), Color.FromArgb(240, 246, 252), 90f)) g.FillRectangle(bg, 0, 0, w, h);
+            float d = Math.Min(w, h) * 0.62f, x = (w - d) / 2, y = (h - d) / 2 + h * 0.04f;
+            using (var b = new System.Drawing.Drawing2D.PathGradientBrush(new[] { new PointF(x, y), new PointF(x + d, y), new PointF(x + d, y + d), new PointF(x, y + d) }))
+            using (var path = new System.Drawing.Drawing2D.GraphicsPath())
+            {
+                path.AddEllipse(x, y, d, d);
+                using (var pg = new System.Drawing.Drawing2D.PathGradientBrush(path) { CenterColor = Color.FromArgb(240, 80, 70), SurroundColors = new[] { Color.FromArgb(150, 20, 25) }, CenterPoint = new PointF(x + d * 0.38f, y + d * 0.35f) }) g.FillPath(pg, path);
+            }
+            using (var stem = new Pen(Color.FromArgb(90, 55, 30), d * 0.04f)) g.DrawLine(stem, x + d / 2, y + d * 0.04f, x + d / 2 + d * 0.05f, y - d * 0.14f);
+            using (var leaf = new SolidBrush(Color.FromArgb(70, 160, 70))) g.FillEllipse(leaf, x + d / 2 + d * 0.04f, y - d * 0.2f, d * 0.26f, d * 0.12f);
+        }
+
         static async Task Images()
         {
             var lines = new[] { "Acme invoice 4821 total due $128.50", "Contact: jane.doe@example.com", "Card 4242 4242 4242 4242", "Token ghp_1234567890abcdefABCDEF1234567890" };
@@ -177,6 +193,25 @@ namespace CopyVista
                 Assert(r.Total >= 3, "expected at least 3 boxes (email, card, token), got " + Json.Stringify(r.Counts));
                 Assert(r.Remaining == 0, r.Remaining + " matches still readable");
                 return new Dictionary<string, object> { { "counts", r.Counts }, { "remaining", r.Remaining } };
+            });
+
+            await T("cutout: u2netp (Windows ML) separates a subject from its background", async () =>
+            {
+                using (var src = new Bitmap(480, 360)) using (var g = Graphics.FromImage(src))
+                {
+                    DrawSubject(g, 480, 360); SavePng("cutout-input.png", src);
+                    var sw = Stopwatch.StartNew();
+                    using (var res = await Cutout.Remove(src))
+                    {
+                        Assert(res != null, "no subject found in an image with an obvious subject");
+                        int centre = res.GetPixel(240, 190).A, corner = res.GetPixel(6, 6).A, corner2 = res.GetPixel(473, 353).A;
+                        using (var preview = new Bitmap(480, 360)) using (var pg = Graphics.FromImage(preview)) { pg.Clear(Color.FromArgb(255, 0, 255)); pg.DrawImage(res, 0, 0); SavePng("cutout-result.png", preview); }
+                        res.Save(Path.Combine(outDir, "cutout-transparent.png"), ImageFormat.Png);
+                        Assert(centre > 220, "subject centre should be opaque, alpha=" + centre);
+                        Assert(corner < 40 && corner2 < 40, "background corners should be transparent, alpha=" + corner + "," + corner2);
+                        return new Dictionary<string, object> { { "centreAlpha", centre }, { "cornerAlpha", corner }, { "ms", sw.ElapsedMilliseconds } };
+                    }
+                }
             });
 
             await T("window compose: docs-light look (background, padding, shadow, rounded)", () => Sync(() =>
@@ -491,6 +526,37 @@ namespace CopyVista
                 await WaitUntil(() => Clipboard.ContainsImage(), "clipboard image");
                 using (var img = Clipboard.GetImage()) { Assert(img.Width > 100, img.Size.ToString()); return new Dictionary<string, object> { { "width", img.Width }, { "height", img.Height } }; }
             });
+
+            // A page with an obvious subject on a plain background, to drive the real Cut out button.
+            var cutPage = new Form { Text = "Cut out page", StartPosition = FormStartPosition.Manual, Location = new Point(60, 60), Size = new Size(760, 600), TopMost = true, BackColor = Color.White };
+            cutPage.Paint += (s, e) => DrawSubject(e.Graphics, cutPage.ClientSize.Width, cutPage.ClientSize.Height);
+            cutPage.Show(); await Task.Delay(1200);
+            await T("e2e: Cut out removes the background, preview toggles, Save keeps it transparent", async () =>
+            {
+                var oc = await OpenOverlay(app);
+                var rc = cutPage.RectangleToScreen(cutPage.ClientRectangle);
+                oc.SimDrag(rc.Left + 10, rc.Top + 10, rc.Right - 10, rc.Bottom - 10);
+                Assert(oc.ClickButton("cutout"), "Cut out button");
+                Assert((bool)oc.State()["cutoutBusy"], "busy while the model runs");
+                await oc.CutoutTask;
+                Assert((bool)oc.State()["cutout"], "no subject found");
+                await Task.Delay(200); using (var b = oc.Screenshot()) SavePng("e2e-cutout-preview.png", b);
+                oc.ClickButton("cutout"); Assert(!(bool)oc.State()["cutout"], "toggles off");
+                oc.ClickButton("cutout"); await oc.CutoutTask; Assert((bool)oc.State()["cutout"], "toggles on again");
+                var existing = new HashSet<string>(Directory.GetFiles(shots, "*.png", SearchOption.AllDirectories));
+                Assert(oc.ClickButton("save"), "save");
+                await WaitUntil(() => app.Overlays.Count == 0, "overlay to close");
+                var file = await WaitFor(() => Directory.GetFiles(shots, "*.png", SearchOption.AllDirectories).FirstOrDefault(f => !existing.Contains(f)), "saved cut-out PNG", 40000);
+                await Task.Delay(300);
+                using (var img = new Bitmap(file))
+                {
+                    int corner = img.GetPixel(4, 4).A, centre = img.GetPixel(img.Width / 2, img.Height / 2).A;
+                    Assert(img.PixelFormat == PixelFormat.Format32bppArgb && corner < 40 && centre > 200, "saved PNG should keep transparency: corner alpha " + corner + ", centre alpha " + centre);
+                    File.Copy(file, Path.Combine(outDir, "e2e-cutout-saved.png"), true);
+                    return new Dictionary<string, object> { { "file", Path.GetFileName(file) }, { "cornerAlpha", corner }, { "centreAlpha", centre } };
+                }
+            });
+            cutPage.Close();
 
             await T("e2e: Esc cancels and saves nothing", async () =>
             {
