@@ -33,7 +33,8 @@ namespace CopyVista
         public const string Hotkey = "Ctrl Shift 2";
         public static string Version { get { return Assembly.GetExecutingAssembly().GetName().Version.ToString(3); } }
         public static string OcrStatus = "Checking Windows text recognition...";
-        public static string UpdateVersion, UpdatePage;
+        public static string UpdateVersion, UpdatePage, UpdateStatus = "";
+        public static Updater.Release UpdateRelease;
         public static Icon AppIcon { get { return Icon.ExtractAssociatedIcon(Application.ExecutablePath); } }
 
         public static Image Logo()
@@ -213,7 +214,7 @@ namespace CopyVista
         static readonly string[] Tabs = { "General", "Saving", "Toolbar", "AI Tools", "About" };
         public string Tab = "General";
         string copied; Image logo;
-        public Action OnUpdate;
+        public Action OnUpdate, OnCheckUpdate;
 
         public SettingsForm()
         {
@@ -278,6 +279,7 @@ namespace CopyVista
             var t = ui.T; bool tray = Prefs.Bool("showMenuBarIcon");
             y += ui.ToggleCard(x, y, w, "Show in system tray", tray ? "Click the icon to open the panel." : "Off: open CopyVista from the Start menu to show its panel. " + AppInfo.Hotkey + " still captures.", tray, () => Prefs.Set("showMenuBarIcon", !tray)) + 10;
             y += ui.ToggleCard(x, y, w, "Open CopyVista at login", "Capture with " + AppInfo.Hotkey + " any time.", Startup.Enabled, () => { Startup.Set(!Startup.Enabled); Fit(); }) + 10;
+            y += ui.ToggleCard(x, y, w, "Check for updates automatically", "Looks for a new version when CopyVista starts and every few hours. Updates are verified before they install.", Prefs.Bool("autoUpdate"), () => Prefs.Set("autoUpdate", !Prefs.Bool("autoUpdate"))) + 10;
             float nh = ui.Measure("Windows doesn't ask for permission to capture the screen. Nothing leaves your PC.", Fonts.Get(11), w - 24).Height - 2;
             float h = 12 + 17 + 6 + nh + 12;
             ui.Card(x, y, w, h);
@@ -417,7 +419,7 @@ namespace CopyVista
         float About(Ui ui, float x, float y, float w)
         {
             var t = ui.T; bool upd = AppInfo.UpdateVersion != null;
-            float h = 18 + 84 + 10 + 26 + 6 + 18 + 6 + 16 + (upd ? 22 : 0) + 18;
+            float h = 18 + 84 + 10 + 26 + 6 + 18 + 6 + 16 + 22 + 34 + 18;
             ui.Card(x, y, w, h);
             float cy = y + 18;
             ui.G.InterpolationMode = InterpolationMode.HighQualityBicubic;
@@ -427,10 +429,13 @@ namespace CopyVista
             ui.Text("Version " + AppInfo.Version + " · Part of GuruHat", Fonts.Get(12), t.Secondary, x, cy, w, StringAlignment.Center); cy += 22;
             if (upd)
             {
-                var label = "Download CopyVista " + AppInfo.UpdateVersion + " ›";
-                ui.Text(label, Fonts.Semi(12), t.Accent, x, cy, w, StringAlignment.Center);
+                ui.Text("Update to CopyVista " + AppInfo.UpdateVersion + " ›", Fonts.Semi(12), t.Accent, x, cy, w, StringAlignment.Center);
                 ui.Target(new RectangleF(x, cy, w, 18), () => { if (OnUpdate != null) OnUpdate(); });
             }
+            else if (!string.IsNullOrEmpty(AppInfo.UpdateStatus)) ui.Text(AppInfo.UpdateStatus, Fonts.Get(12), t.Secondary, x, cy, w, StringAlignment.Center);
+            cy += 22;
+            float bw = ui.Measure("Check for updates", Fonts.Semi(12)).Width + 20;
+            ui.Tint(x + (w - bw) / 2, cy, "Check for updates", t.Accent, () => { if (OnCheckUpdate != null) OnCheckUpdate(); });
             y += h + 10;
             y += Info(ui, x, y, w, "Free and private", "Free and open source (MIT). Screenshots are read and named on this PC by Windows' built-in text recognition. No accounts, no cloud, no analytics.") + 10;
             ui.Card(x, y, w, 56);

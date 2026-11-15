@@ -123,7 +123,7 @@ namespace CopyVista
                 { "sortByCategory", true }, { "useAI", true }, { "copyOnSave", false }, { "showMenuBarIcon", true },
                 { "mcpEnabled", true }, { "windowCaptureEnabled", true }, { "alwaysAllowedApps", new List<object>() },
                 { "hiddenToolbarItems", new List<object>() }, { "aspectRatio", "custom" }, { "appearance", "system" },
-                { "recentShots", new List<object>() },
+                { "recentShots", new List<object>() }, { "autoUpdate", true },
             };
         }
 
@@ -229,6 +229,7 @@ namespace CopyVista
             new ToolbarItem { Id = "aspect", Title = "Aspect ratio", Group = "tools" },
             new ToolbarItem { Id = "undo", Title = "Undo", Group = "actions" },
             new ToolbarItem { Id = "cutOut", Title = "Cut out", Group = "actions" },
+            new ToolbarItem { Id = "copyText", Title = "Copy text", Group = "actions" },
             new ToolbarItem { Id = "copy", Title = "Copy", Group = "actions" },
             new ToolbarItem { Id = "save", Title = "Save", Group = "actions" },
             new ToolbarItem { Id = "close", Title = "Close", Group = "actions" },

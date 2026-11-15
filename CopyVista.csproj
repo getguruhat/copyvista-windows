@@ -6,7 +6,7 @@
     <Nullable>disable</Nullable>
     <AssemblyName>CopyVista</AssemblyName>
     <RootNamespace>CopyVista</RootNamespace>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <Company>GuruHat</Company>
     <Product>CopyVista</Product>
     <Description>CopyVista</Description>

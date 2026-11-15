@@ -29,13 +29,14 @@ namespace CopyVista
             using (var mutex = new Mutex(true, "CopyVista.SingleInstance", out createdNew))
             using (var wake = new EventWaitHandle(false, EventResetMode.AutoReset, "CopyVista.Wake"))
             using (var wakeCapture = new EventWaitHandle(false, EventResetMode.AutoReset, "CopyVista.WakeCapture"))
+            using (var wakeUpdate = new EventWaitHandle(false, EventResetMode.AutoReset, "CopyVista.WakeUpdate"))
             {
                 if (!createdNew)
                 {
-                    (args.Contains("--capture") ? wakeCapture : wake).Set();
+                    (args.Contains("--update") ? wakeUpdate : args.Contains("--capture") ? wakeCapture : wake).Set();
                     return 0;
                 }
-                var app = new TrayApp(args.Contains("--login"), true) { Wake = wake, WakeCapture = wakeCapture };
+                var app = new TrayApp(args.Contains("--login"), true) { Wake = wake, WakeCapture = wakeCapture, WakeUpdate = wakeUpdate };
                 if (args.Contains("--capture")) app.StartCapture(null);
                 if (args.Contains("--show-settings")) app.ShowSettings();
                 Application.Run(app);

@@ -57,7 +57,7 @@ namespace CopyVista
                 try
                 {
                     if (flag == "--e2e") await E2E();
-                    else { await Logic(); await Images(); await Windows(); await Mcp(); await Renders(); }
+                    else { await Logic(); await UpdaterChecks(); await Images(); await Windows(); await Mcp(); await Renders(); }
                 }
                 catch (Exception ex) { failed++; Results.Add(new Dictionary<string, object> { { "name", "harness" }, { "ok", false }, { "detail", ex.ToString() } }); Say("HARNESS ERROR " + ex); }
                 File.WriteAllText(Path.Combine(dir, flag == "--e2e" ? "results-e2e.json" : "results.json"),
@@ -141,6 +141,62 @@ namespace CopyVista
                 return null;
             }));
         }
+
+        static async Task UpdaterChecks()
+        {
+            await T("updater: versions, checksum files, feed parsing", async () =>
+            {
+                Version v; Assert(Updater.TryVersion("v1.2.3", out v) && v == new Version(1, 2, 3), "tag parse");
+                Assert(Updater.HashFromSums(new string('a', 64) + "  CopyVista-Setup-1.2.3.exe\n" + new string('b', 64) + " *other.exe\n", "CopyVista-Setup-1.2.3.exe") == new string('a', 64), "sums line");
+                Assert(Updater.HashFromSums("garbage", "x.exe") == null, "no sums");
+                Func<string, Task<string>> fetch = u => Task.FromResult(new string('c', 64) + "  CopyVista-Setup-9.9.9.exe\n");
+                string feed = "{\"tag_name\":\"v9.9.9\",\"html_url\":\"https://x/y\",\"body\":\"notes\",\"assets\":[{\"name\":\"CopyVista-Setup-9.9.9.exe\",\"browser_download_url\":\"https://x/s.exe\"},{\"name\":\"SHA256SUMS.txt\",\"browser_download_url\":\"https://x/sums\"}]}";
+                var r = await Updater.Parse(feed, new Version(1, 1, 0), fetch);
+                Assert(r != null && r.Version == new Version(9, 9, 9) && r.Sha256 == new string('c', 64) && r.InstallerName == "CopyVista-Setup-9.9.9.exe", "newer release");
+                Assert(await Updater.Parse(feed, new Version(9, 9, 9), fetch) == null, "same version is not an update");
+                Assert(await Updater.Parse(feed.Replace("CopyVista-Setup-9.9.9.exe", "other.zip"), new Version(1, 1, 0), fetch) == null, "no installer asset");
+                var inBody = await Updater.Parse(feed.Replace("\"body\":\"notes\"", "\"body\":\"sha256: " + new string('d', 64) + "\"").Replace("SHA256SUMS.txt", "x.txt"), new Version(1, 1, 0), u => Task.FromResult("nothing"));
+                Assert(inBody != null && inBody.Sha256 == new string('d', 64), "checksum in the notes");
+                return null;
+            });
+
+            await T("updater: downloads over HTTP from a local feed, verifies checksum, rejects tampering", async () =>
+            {
+                var payload = File.ReadAllBytes(Assembly.GetExecutingAssembly().Location); // a real, unsigned executable
+                var good = Updater.Sha256Of(WriteTemp(payload));
+                var listener = new System.Net.HttpListener(); int port = 49200 + new Random().Next(0, 500);
+                listener.Prefixes.Add("http://127.0.0.1:" + port + "/"); listener.Start();
+                var serve = Task.Run(async () =>
+                {
+                    while (listener.IsListening)
+                    {
+                        System.Net.HttpListenerContext ctx; try { ctx = await listener.GetContextAsync(); } catch { return; }
+                        byte[] body; var path = ctx.Request.Url.AbsolutePath;
+                        if (path == "/latest.json") body = Encoding.UTF8.GetBytes("{\"tag_name\":\"v9.9.9\",\"html_url\":\"http://x\",\"assets\":[{\"name\":\"CopyVista-Setup-9.9.9.exe\",\"browser_download_url\":\"http://127.0.0.1:" + port + "/setup.exe\"},{\"name\":\"SHA256SUMS.txt\",\"browser_download_url\":\"http://127.0.0.1:" + port + "/sums\"}]}");
+                        else if (path == "/sums") body = Encoding.UTF8.GetBytes(good + "  CopyVista-Setup-9.9.9.exe\n");
+                        else body = payload;
+                        ctx.Response.ContentLength64 = body.Length; await ctx.Response.OutputStream.WriteAsync(body, 0, body.Length); ctx.Response.Close();
+                    }
+                });
+                var old = Environment.GetEnvironmentVariable("COPYVISTA_UPDATE_URL");
+                try
+                {
+                    Environment.SetEnvironmentVariable("COPYVISTA_UPDATE_URL", "http://127.0.0.1:" + port + "/latest.json");
+                    var rel = await Updater.Check(); Assert(rel != null && rel.Version == new Version(9, 9, 9), "feed found the newer release");
+                    int lastPct = 0; var file = await Updater.Download(rel, p => lastPct = p);
+                    Assert(File.Exists(file) && Updater.Sha256Of(file) == good, "downloaded file matches"); Assert(lastPct == 100, "progress reached " + lastPct);
+                    Assert(Updater.SignatureProblem(file) == null, "an unsigned file passes the signature check (hash is what protects it)");
+                    rel.Sha256 = new string('0', 64);
+                    try { await Updater.Download(rel, null); Assert(false, "tampered download was accepted"); } catch (Exception e) { Assert(e.Message.Contains("checksum"), e.Message); }
+                    rel.Sha256 = null;
+                    try { await Updater.Download(rel, null); Assert(false, "download without checksum was accepted"); } catch (Exception e) { Assert(e.Message.Contains("checksum"), e.Message); }
+                    return new Dictionary<string, object> { { "bytes", payload.Length } };
+                }
+                finally { Environment.SetEnvironmentVariable("COPYVISTA_UPDATE_URL", old); listener.Stop(); }
+            });
+        }
+
+        static string WriteTemp(byte[] data) { var f = Path.Combine(Path.GetTempPath(), "cv-" + Guid.NewGuid().ToString("N") + ".bin"); File.WriteAllBytes(f, data); return f; }
 
         // ---------------------------------------------------------------- images, OCR, redaction
 
@@ -525,6 +581,28 @@ namespace CopyVista
                 var w2 = await OpenOverlay(app); w2.SimDrag(P(100), P(100), P(500), P(300)); w2.SimKey(Keys.C, true);
                 await WaitUntil(() => Clipboard.ContainsImage(), "clipboard image");
                 using (var img = Clipboard.GetImage()) { Assert(img.Width > 100, img.Size.ToString()); return new Dictionary<string, object> { { "width", img.Width }, { "height", img.Height } }; }
+            });
+
+            await T("e2e: Copy text reads the selection with OCR and puts the text on the clipboard", async () =>
+            {
+                Clipboard.Clear();
+                var ot = await OpenOverlay(app); ot.SimDrag(P(70), P(75), P(900), P(330));
+                Assert(ot.ButtonIds().Contains("copytext"), "Copy text button");
+                Assert(ot.ClickButton("copytext"), "click"); await ot.CopyTextTask;
+                await WaitUntil(() => app.Overlays.Count == 0, "overlay to close");
+                var text = await WaitFor(() => Clipboard.ContainsText() ? Clipboard.GetText() : null, "clipboard text");
+                Assert(text.IndexOf("invoice", StringComparison.OrdinalIgnoreCase) >= 0 && text.Contains("4821"), "clipboard text was: " + text);
+                return new Dictionary<string, object> { { "text", text.Replace("\r", "").Split('\n').Take(3).ToList() } };
+            });
+
+            await T("e2e: Copy text on an area with no text says so and keeps the overlay open", async () =>
+            {
+                var ob = await OpenOverlay(app); var sc = ob.Display.Bounds;
+                ob.SimDrag(sc.Width - P(200), sc.Height - P(200), sc.Width - P(60), sc.Height - P(120)); // empty desktop corner
+                ob.ClickButton("copytext"); await ob.CopyTextTask;
+                Assert(app.Overlays.Count == 1 && (Convert.ToString(ob.State()["phase"]) == "Editing"), "overlay stays open");
+                ob.SimKey(Keys.Escape); await WaitUntil(() => app.Overlays.Count == 0, "overlay to close");
+                return null;
             });
 
             // A page with an obvious subject on a plain background, to drive the real Cut out button.

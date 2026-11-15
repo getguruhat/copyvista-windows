@@ -34,14 +34,15 @@ namespace CopyVista
         readonly HashSet<string> handled = new HashSet<string>();
         public readonly List<OverlayForm> Overlays = new List<OverlayForm>();
         bool capturing; string sessionApp; string pendingId;
-        public EventWaitHandle Wake, WakeCapture;
+        public EventWaitHandle Wake, WakeCapture, WakeUpdate;
+        bool updating;
 
         public TrayApp(bool launchedAtLogin, bool serve)
         {
             panel.OnCapture = () => BeginInvokeLater(() => StartCapture(null), 250);
             panel.OnSettings = () => ShowSettings();
             panel.OnQuit = () => Quit();
-            panel.OnUpdate = () => OpenUpdate();
+            panel.OnUpdate = () => StartUpdate();
 
             tray.Text = "CopyVista — " + AppInfo.Hotkey;
             tray.Icon = new Icon(AppInfo.AppIcon, SystemInformation.SmallIconSize);
@@ -69,11 +70,13 @@ namespace CopyVista
                 {
                     if (Wake != null && Wake.WaitOne(0)) ShowPanel();
                     if (WakeCapture != null && WakeCapture.WaitOne(0)) StartCapture(null);
+                    if (WakeUpdate != null && WakeUpdate.WaitOne(0)) StartUpdate();
                     PollRequests();
                 };
                 poll.Start();
                 Ocr.Status().ContinueWith(t => OnUi(() => { AppInfo.OcrStatus = t.Result; panel.Invalidate(true); }));
-                CheckUpdate();
+                BeginInvokeLater(() => CheckUpdate(false), 6000);
+                var every = new System.Windows.Forms.Timer { Interval = 6 * 3600 * 1000 }; every.Tick += (s, e) => CheckUpdate(false); every.Start();
                 if (!Prefs.Bool("showMenuBarIcon") && !launchedAtLogin) BeginInvokeLater(() => panel.ShowNear(null), 400);
             }
         }
@@ -98,7 +101,7 @@ namespace CopyVista
 
         public SettingsForm ShowSettings(string tab = null)
         {
-            if (settings == null || settings.IsDisposed) { settings = new SettingsForm { OnUpdate = OpenUpdate }; settings.FormClosed += (s, e) => settings = null; }
+            if (settings == null || settings.IsDisposed) { settings = new SettingsForm { OnUpdate = StartUpdate, OnCheckUpdate = () => CheckUpdate(true) }; settings.FormClosed += (s, e) => settings = null; }
             if (tab != null) settings.Tab = tab;
             if (!settings.Visible) settings.Show(); else settings.Activate();
             settings.Fit(); settings.Activate();
@@ -112,23 +115,46 @@ namespace CopyVista
             ExitThread();
         }
 
-        async void CheckUpdate()
+        /// <summary>Looks for a newer release. A background check respects the "Check for updates automatically" switch and stays quiet on failure.</summary>
+        public async void CheckUpdate(bool manual)
         {
+            if (!manual && !Prefs.Bool("autoUpdate")) return;
+            if (manual) { AppInfo.UpdateStatus = "Checking…"; Refresh(); }
             try
             {
-                using (var http = new HttpClient { Timeout = TimeSpan.FromSeconds(8) })
-                {
-                    http.DefaultRequestHeaders.UserAgent.ParseAdd("CopyVista");
-                    var body = await http.GetStringAsync("https://api.github.com/repos/getguruhat/copyvista-windows/releases/latest");
-                    var d = Json.Obj(Json.Parse(body)); var tag = (Json.Str(d, "tag_name") ?? "").TrimStart('v');
-                    Version v, cur = new Version(AppInfo.Version);
-                    if (Version.TryParse(tag, out v) && v > cur) { AppInfo.UpdateVersion = tag; AppInfo.UpdatePage = Json.Str(d, "html_url"); panel.Invalidate(true); }
-                }
+                var r = await Updater.Check();
+                Updater.Log(r != null ? "Check: " + r.Version.ToString(3) + " is available (running " + AppInfo.Version + ")" : "Check: up to date (" + AppInfo.Version + ")");
+                AppInfo.UpdateRelease = r; AppInfo.UpdateVersion = r != null ? r.Version.ToString(3) : null; AppInfo.UpdatePage = r != null ? r.Page : null;
+                AppInfo.UpdateStatus = r != null ? "" : "You're up to date (version " + AppInfo.Version + ")";
+                if (r != null && manual) Toast("CopyVista " + AppInfo.UpdateVersion + " is available");
             }
-            catch { /* offline, private repo or no releases: stay quiet */ }
+            catch (Exception e) { Updater.Log("Check failed: " + e.Message); if (manual) AppInfo.UpdateStatus = "Couldn't check for updates: " + e.Message; }
+            Refresh();
         }
 
-        void OpenUpdate() { if (AppInfo.UpdatePage != null) try { Process.Start(AppInfo.UpdatePage); } catch { } }
+        void Refresh() { panel.Invalidate(true); if (settings != null && !settings.IsDisposed) { settings.Fit(); settings.Invalidate(true); } }
+
+        /// <summary>Downloads the new installer, verifies it, and hands over to it. The installer closes CopyVista, replaces the exe and starts the new version.</summary>
+        public async void StartUpdate()
+        {
+            if (updating) return;
+            if (AppInfo.UpdateRelease == null) { CheckUpdate(true); return; }
+            updating = true;
+            try
+            {
+                var r = AppInfo.UpdateRelease;
+                Updater.Log("Updating " + AppInfo.Version + " -> " + r.Version.ToString(3));
+                Toast("Downloading CopyVista " + r.Version.ToString(3) + "…", "download", 0);
+                int shown = -10;
+                var file = await Updater.Download(r, pct => { if (pct - shown >= 10) { shown = pct; OnUi(() => Toast("Downloading CopyVista " + r.Version.ToString(3) + "…  " + pct + "%", "download", 0)); } });
+                Toast("Installing CopyVista " + r.Version.ToString(3) + "…", "download", 0);
+                Updater.Log("Verified; starting " + Path.GetFileName(file));
+                Updater.Launch(file);
+                await Task.Delay(500);
+                Quit();
+            }
+            catch (Exception e) { Updater.Log("Update failed: " + e.Message); Toast("Update failed: " + e.Message, "warning", 7000); AppInfo.UpdateStatus = "Update failed: " + e.Message; Refresh(); updating = false; }
+        }
 
         // ------------------------------------------------------------ capture session
 
@@ -199,6 +225,14 @@ namespace CopyVista
 
         public async void FinishCapture(OverlayResult r, string appName, string requestId)
         {
+            if (r.Action == OverlayAction.CopyText)
+            {
+                try { Clipboard.SetText(r.Text); } catch { }
+                int words = r.Text.Split(new[] { ' ', '\n', '\t', '\r' }, StringSplitOptions.RemoveEmptyEntries).Length;
+                Toast("Copied " + words + (words == 1 ? " word" : " words") + " of text");
+                if (requestId != null) Requests.WriteResponse(requestId, new Dictionary<string, object> { { "status", "cancelled" } });
+                return;
+            }
             if (r.Action == OverlayAction.Cancel || r.Annotated == null)
             {
                 if (requestId != null) Requests.WriteResponse(requestId, new Dictionary<string, object> { { "status", "cancelled" } });

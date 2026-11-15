@@ -9,9 +9,9 @@ using System.Windows.Forms;
 
 namespace CopyVista
 {
-    public enum OverlayAction { Cancel, Copy, Save }
+    public enum OverlayAction { Cancel, Copy, Save, CopyText }
 
-    public class OverlayResult { public OverlayAction Action; public Bitmap Annotated, Clean; }
+    public class OverlayResult { public OverlayAction Action; public Bitmap Annotated, Clean; public string Text; }
 
     /// <summary>One drawn item. Coordinates are overlay pixels, which are also snapshot pixels (the overlay is 1:1 with the screen).</summary>
     public class Ann
@@ -138,7 +138,7 @@ namespace CopyVista
         bool paletteOpen, aspectOpen, quiet; string hint, notice; PointF? widthHud; DateTime hudUntil;
         List<Btn> btns = new List<Btn>(); List<RectangleF> cards = new List<RectangleF>(); Btn hoverBtn; Point mouse;
         Ann textAnn; float wheelAcc;
-        Bitmap cutout; Rectangle cutoutRect; bool cutoutBusy; public Task CutoutTask = Task.FromResult(0);
+        Bitmap cutout; Rectangle cutoutRect; bool cutoutBusy, textBusy; public Task CutoutTask = Task.FromResult(0), CopyTextTask = Task.FromResult(0);
 
         public OverlayForm(Screen display, Bitmap snapshot, string hint)
         {
@@ -325,6 +325,7 @@ namespace CopyVista
             var acts = new List<Tuple<string, float>>();
             if (ToolbarItem.Shown("undo")) acts.Add(Tuple.Create("undo", 29 * ds));
             if (ToolbarItem.Shown("cutOut")) acts.Add(Tuple.Create("cutout", 96 * ds));
+            if (ToolbarItem.Shown("copyText")) acts.Add(Tuple.Create("copytext", 29 * ds));
             if (ToolbarItem.Shown("copy")) acts.Add(Tuple.Create("copy", 72 * ds));
             if (ToolbarItem.Shown("save")) acts.Add(Tuple.Create("save", 72 * ds));
             if (ToolbarItem.Shown("close")) acts.Add(Tuple.Create("close", 29 * ds));
@@ -383,6 +384,7 @@ namespace CopyVista
                     {
                         case "undo": AddBtn(id, "Undo (Ctrl+Z)", r, Undo, IconPaint("undo", null)); break;
                         case "cutout": AddBtn(id, "Remove the background around the main subject (on-device u2netp model)", r, ToggleCutout, LabelPaint("wand", "Cut out", "toggle")); break;
+                        case "copytext": AddBtn(id, "Copy the text in the selection (Windows OCR)", r, CopyText, IconPaint("scantext", () => textBusy)); break;
                         case "copy": AddBtn(id, "Copy to clipboard (Ctrl+C)", r, () => Finish(OverlayAction.Copy), LabelPaint("copy", "Copy", "tint")); break;
                         case "save": AddBtn(id, "Save with a name from what is in it (Ctrl+S)", r, () => Finish(OverlayAction.Save), LabelPaint("save", "Save", "solid")); break;
                         default: AddBtn(id, "Close (Esc)", r, () => Finish(OverlayAction.Cancel), IconPaint("close", null)); break;
@@ -673,6 +675,35 @@ namespace CopyVista
             CutoutTask = RunCutout(rect);
         }
 
+        /// <summary>Reads the text in the selection with Windows OCR and hands it to the app to put on the clipboard.</summary>
+        void CopyText()
+        {
+            CommitText();
+            if (phase != Phase.Editing || textBusy) return;
+            textBusy = true; Say("Reading text…", 0);
+            CopyTextTask = RunCopyText();
+        }
+
+        async Task RunCopyText()
+        {
+            string text = null, problem = null;
+            try
+            {
+                using (var crop = Render(false))
+                {
+                    var r = await Ocr.Recognize(Gfx.Png(crop));
+                    if (r.Error != null) problem = r.Error; else text = string.Join("\n", r.Lines.Select(l => l.Text)).Trim();
+                }
+            }
+            catch (Exception e) { problem = e.Message; }
+            textBusy = false;
+            if (IsDisposed) return;
+            if (problem != null) Say("Couldn't read text: " + problem, 3500);
+            else if (string.IsNullOrEmpty(text)) Say("No text found", 1600);
+            else { Say(null, 0); var h = Finished; if (h != null) h(new OverlayResult { Action = OverlayAction.CopyText, Text = text }); }
+            Invalidate();
+        }
+
         async Task RunCutout(Rectangle rect)
         {
             Bitmap result = null; string problem = null;
@@ -798,7 +829,7 @@ namespace CopyVista
         {
             return new Dictionary<string, object> { { "phase", phase.ToString() }, { "x", sel.X }, { "y", sel.Y }, { "w", sel.Width }, { "h", sel.Height }, { "tool", tool },
                 { "annotations", anns.Count }, { "color", ColorTranslator.ToHtml(color) }, { "aspect", aspect }, { "zoom", zoom }, { "units", units },
-                { "cutout", cutout != null }, { "cutoutBusy", cutoutBusy }, { "paletteOpen", paletteOpen }, { "aspectOpen", aspectOpen }, { "ds", Ds }, { "width", Width }, { "height", Height }, { "buttons", btns.Count } };
+                { "cutout", cutout != null }, { "cutoutBusy", cutoutBusy }, { "textBusy", textBusy }, { "paletteOpen", paletteOpen }, { "aspectOpen", aspectOpen }, { "ds", Ds }, { "width", Width }, { "height", Height }, { "buttons", btns.Count } };
         }
 
         public Bitmap Screenshot() { var b = new Bitmap(Width, Height); DrawToBitmap(b, new Rectangle(0, 0, Width, Height)); return b; }
