@@ -1,0 +1,97 @@
+/* The GuruHat palette shared with ServerHat, ClipHat and AI Meter: a grey page, white (or near-black) cards that
+   stand out from it, vivid accents, light or dark with the system. Values match the macOS app's Theme.swift. */
+:root {
+  --page: #f3f4f7;
+  --card: #ffffff;
+  --accent: #4363ff;
+  --green: #16ad5e;
+  --red: #e13a3a;
+  --orange: #f58019;
+  --text: #1a1c23;
+  --secondary: #6b717e;
+  --stroke: rgba(0, 0, 0, 0.08);
+  --stroke-strong: rgba(0, 0, 0, 0.1);
+  --control: #eff0f3;
+  --track: rgba(0, 0, 0, 0.07);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #141416;
+    --card: #1e1f22;
+    --accent: #526fff;
+    --green: #43cf7e;
+    --red: #ef5555;
+    --orange: #ff9d43;
+    --text: #f5f6f8;
+    --secondary: #9da2ad;
+    --stroke: rgba(255, 255, 255, 0.09);
+    --stroke-strong: rgba(255, 255, 255, 0.12);
+    --control: #2e2f33;
+    --track: rgba(255, 255, 255, 0.1);
+    color-scheme: dark;
+  }
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  font: 13px/1.3 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  cursor: default;
+  overflow: hidden;
+}
+button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: default; }
+svg.i { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+svg.i .fill { fill: currentColor; stroke: none; }
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--stroke);
+  border-radius: 16px;
+  padding: 12px;
+}
+.title { font-size: 13px; font-weight: 600; }
+.note { font-size: 11px; color: var(--secondary); }
+.row { display: flex; align-items: center; gap: 10px; }
+.grow { flex: 1; min-width: 0; }
+.stack { display: flex; flex-direction: column; }
+
+.pill {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  width: 100%; min-height: 38px; border-radius: 999px;
+  background: var(--accent); color: #fff; font-size: 14px; font-weight: 600;
+}
+.pill:hover { filter: brightness(1.06); }
+.pill:active { opacity: 0.8; }
+
+.tint {
+  display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 10px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; color: var(--c, var(--accent));
+  background: color-mix(in srgb, var(--c, var(--accent)) 12%, transparent);
+}
+.tint:hover { background: color-mix(in srgb, var(--c, var(--accent)) 18%, transparent); }
+.tint:active { background: color-mix(in srgb, var(--c, var(--accent)) 24%, transparent); }
+.tint.secondary { --c: var(--secondary); }
+.tint.red { --c: var(--red); }
+
+.circle {
+  width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-size: 13px;
+  background: var(--card); border: 1px solid var(--stroke); color: var(--text);
+}
+.circle:hover { background: var(--control); }
+.circle:active { opacity: 0.7; }
+
+/* macOS-style switch */
+.switch { position: relative; width: 38px; height: 22px; flex: none; border-radius: 999px; background: var(--track); transition: background 0.15s; }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); transition: transform 0.15s; }
+.switch.on { background: var(--accent); }
+.switch.on::after { transform: translateX(16px); }
+
+.check { width: 16px; height: 16px; flex: none; border-radius: 4px; border: 1px solid var(--stroke-strong); background: var(--card); display: grid; place-items: center; color: #fff; font-size: 11px; }
+.check.on { background: var(--accent); border-color: var(--accent); }
+.check.disabled { opacity: 0.45; }
+
+::-webkit-scrollbar { display: none; }

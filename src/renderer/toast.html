@@ -1,0 +1,41 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>CopyVista toast</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+<link rel="stylesheet" href="theme.css">
+<style>
+  html, body { background: transparent; height: 100%; }
+  body { display: flex; justify-content: center; align-items: flex-start; padding-top: 6px; }
+  .toast {
+    display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 16px; max-width: 520px;
+    background: var(--card); border: 1px solid var(--stroke-strong); border-radius: 18px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25); font-size: 13px; font-weight: 600;
+    opacity: 0; transition: opacity 0.4s;
+  }
+  .toast.show { opacity: 1; transition: opacity 0.1s; }
+  .toast svg { font-size: 20px; color: var(--accent); }
+  .toast.warn svg { color: var(--orange); }
+  .toast span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+</style>
+</head>
+<body>
+<div class="toast" id="toast"><span id="icon"></span><span id="text"></span></div>
+<script src="icons.js"></script>
+<script src="ui.js"></script>
+<script>
+  const el = document.getElementById('toast');
+  let hide;
+  cv.on('toast:show', ({ text, symbol, autoHide }) => {
+    clearTimeout(hide);
+    document.getElementById('icon').innerHTML = icon(symbol || 'checkCircle');
+    document.getElementById('text').textContent = text;
+    el.classList.toggle('warn', symbol === 'warning');
+    el.classList.add('show');
+    cv.send('toast:height', Math.ceil(el.getBoundingClientRect().width));
+    if (autoHide) hide = setTimeout(() => el.classList.remove('show'), autoHide);
+  });
+</script>
+</body>
+</html>

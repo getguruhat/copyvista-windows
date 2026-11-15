@@ -1,0 +1,19 @@
+{
+  "name": "copyvista-windows",
+  "productName": "CopyVista",
+  "version": "1.0.0",
+  "description": "Capture it. Mark it up. Find it later. CopyVista for Windows.",
+  "main": "src/main/main.js",
+  "license": "MIT",
+  "author": "GuruHat",
+  "scripts": {
+    "start": "electron .",
+    "icon": "node scripts/make-ico.js",
+    "pack": "node scripts/pack.js",
+    "selftest": "electron . --selftest out"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.0",
+    "electron": "^45.3.2"
+  }
+}
