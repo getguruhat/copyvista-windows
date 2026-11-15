@@ -12,8 +12,8 @@ VMX="$HOME/Virtual Machines.localized/$NAME.vmwarevm/$NAME.vmx"
 RUN="run$(date +%s)"; D="C:\\cv\\$RUN"
 
 export DOTNET_ROOT=/opt/homebrew/opt/dotnet/libexec DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
-(cd net48 && dotnet build -c Release 2>&1 | grep -E "error|Build succeeded")
-EXE=net48/bin/Release/net48/CopyVista.exe
+dotnet build -c Release 2>&1 | grep -E "error|Build succeeded"
+EXE=bin/Release/net48/CopyVista.exe
 
 IP="$("$VMRUN" -T fusion getGuestIPAddress "$VMX" -wait)"
 SSH=(ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new "$USER_NAME@$IP")
