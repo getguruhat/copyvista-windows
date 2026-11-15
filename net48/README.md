@@ -1,6 +1,6 @@
 # CopyVista for Windows, .NET Framework 4.8
 
-The same app as the Electron version one folder up, rewritten for **.NET Framework 4.8**: one **~1 MB exe**, no runtime to ship (4.8 is part of Windows 10 and 11), no installer needed.
+The same app as the Electron version one folder up, rewritten for **.NET Framework 4.8**: one **~350 KB exe**, no runtime to ship (4.8 is part of Windows 10 and 11), no installer needed.
 
 **Capture it. Mark it up. Find it later.** Press **Ctrl+Shift+2**, drag over anything, draw on it, then copy or save. Windows' built-in text recognition names the file and picks its folder.
 
