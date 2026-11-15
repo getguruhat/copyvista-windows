@@ -4,3 +4,5 @@ out/
 *.zip
 .DS_Store
 out/
+net48/bin/
+net48/obj/

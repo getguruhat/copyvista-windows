@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AssemblyName>CopyVista</AssemblyName>
+    <RootNamespace>CopyVista</RootNamespace>
+    <Version>1.0.0</Version>
+    <Company>GuruHat</Company>
+    <Product>CopyVista</Product>
+    <Description>CopyVista</Description>
+    <ApplicationIcon>res\CopyVista.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <DebugType>none</DebugType>
+    <Optimize>true</Optimize>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Web.Extensions" />
+    <Reference Include="System.Net.Http" />
+    <EmbeddedResource Include="res\ocr.ps1" LogicalName="ocr.ps1" />
+    <EmbeddedResource Include="res\CopyVistaIcon.png" LogicalName="CopyVistaIcon.png" />
+  </ItemGroup>
+</Project>
