@@ -5,6 +5,7 @@ using System.Threading;
 using System.Windows.Forms;
 using Windows.ApplicationModel;
 using Windows.Foundation;
+using Windows.Storage;
 
 namespace CopyVista
 {
@@ -67,6 +68,16 @@ namespace CopyVista
                 }
                 catch (Exception e) { Updater.Log("Startup task: " + e.Message); }
             }
+        }
+
+        /// <summary>A real folder for files that another program (Windows PowerShell, for OCR and cut out) has to read
+        /// or write. Inside the package, new files under AppData and Temp are redirected to a private copy that such a
+        /// program can't see; the package's own cache folder is an ordinary path for everyone.</summary>
+        public static string SharedDir(string name, string unpackaged)
+        {
+            var dir = Packaged ? Path.Combine(ApplicationData.Current.LocalCacheFolder.Path, name) : unpackaged;
+            Directory.CreateDirectory(dir);
+            return dir;
         }
 
         static StartupTask GetTask() { return Wait(StartupTask.GetAsync(TaskId)); }

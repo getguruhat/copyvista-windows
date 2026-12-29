@@ -24,7 +24,7 @@ namespace CopyVista
         {
             lock (Gate)
             {
-                if (dir == null) { dir = Path.Combine(Prefs.DataDir, "models"); Directory.CreateDirectory(dir); }
+                if (dir == null) { dir = StorePackage.SharedDir("models", Path.Combine(Prefs.DataDir, "models")); }
                 var path = Path.Combine(dir, resource);
                 using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(resource))
                 {
