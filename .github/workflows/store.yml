@@ -1,0 +1,96 @@
+name: Build Microsoft Store package
+on:
+  push:
+    branches: [store]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Build
+        shell: pwsh
+        run: |
+          $version = ([xml](Get-Content CopyVista.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          "VERSION=$version" | Out-File $env:GITHUB_ENV -Append
+          dotnet build -c Release
+          if ($LASTEXITCODE -ne 0) { throw "dotnet build failed" }
+      # Uploaded unsigned: the Store signs it when it publishes.
+      - name: Build MSIX package
+        shell: pwsh
+        run: |
+          $sdk = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*" | Sort-Object { [version]$_.Name } | Select-Object -Last 1
+          "$sdk\x64" | Out-File $env:GITHUB_PATH -Append
+          New-Item -ItemType Directory msix-layout, dist -Force | Out-Null
+          Copy-Item bin\Release\net48\CopyVista.exe msix-layout
+          Copy-Item msix\Assets msix-layout -Recurse
+          $manifest = [xml](Get-Content msix\AppxManifest.xml)
+          $manifest.Package.Identity.Version = "$env:VERSION.0"
+          $manifest.Save("$PWD\msix-layout\AppxManifest.xml")
+          & "$sdk\x64\makeappx.exe" pack /d msix-layout /p "dist\CopyVista-$env:VERSION.msix" /o
+          if ($LASTEXITCODE -ne 0) { throw "makeappx failed" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CopyVista-Windows-msix
+          path: dist/*.msix
+      # Signs a copy with a throwaway certificate, installs it and asks the alias's MCP server to answer.
+      - name: Test-install MSIX package
+        shell: pwsh
+        run: |
+          $msix = (Get-Item dist\*.msix).FullName
+          $identity = ([xml](Get-Content msix\AppxManifest.xml)).Package.Identity
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject $identity.Publisher -CertStoreLocation Cert:\CurrentUser\My -TextExtension @("2.5.29.19={text}")
+          $password = ConvertTo-SecureString -String "test" -Force -AsPlainText
+          Export-PfxCertificate -Cert $cert -FilePath test.pfx -Password $password | Out-Null
+          Import-PfxCertificate -FilePath test.pfx -CertStoreLocation Cert:\LocalMachine\TrustedPeople -Password $password | Out-Null
+          Copy-Item $msix test.msix
+          signtool sign /fd SHA256 /f test.pfx /p test test.msix
+          if ($LASTEXITCODE -ne 0) { throw "signtool failed" }
+          Add-AppxPackage test.msix
+          if (-not (Get-AppxPackage -Name $identity.Name)) { throw "MSIX did not install" }
+
+          $alias = Join-Path $env:LOCALAPPDATA "Microsoft\WindowsApps\CopyVista.exe"
+          if (-not (Test-Path $alias)) { throw "The CopyVista.exe app execution alias is missing" }
+          $start = New-Object System.Diagnostics.ProcessStartInfo $alias, "--mcp"
+          $start.UseShellExecute = $false
+          $start.RedirectStandardInput = $true
+          $start.RedirectStandardOutput = $true
+          $mcp = [System.Diagnostics.Process]::Start($start)
+          $mcp.StandardInput.WriteLine('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}')
+          $mcp.StandardInput.Flush()
+          $read = $mcp.StandardOutput.ReadLineAsync()
+          if (-not $read.Wait(20000)) { throw "The alias's MCP server didn't answer initialize" }
+          "MCP: $($read.Result)"
+          if ($read.Result -notmatch '"copyvista"') { throw "Unexpected MCP answer" }
+          $mcp.StandardInput.Close()
+          if (-not $mcp.WaitForExit(10000)) { $mcp.Kill() }
+      # The app's own self-test, run plain and then from the installed package, so that anything
+      # packaging breaks (PowerShell helpers, files under AppData) shows up as a difference.
+      - name: Self-test, plain and packaged
+        shell: pwsh
+        run: |
+          function Test-Run($exe, $name) {
+            $out = "$PWD\selftest-$name"
+            $p = Start-Process $exe -ArgumentList '--selftest', "`"$out`"" -PassThru
+            if (-not $p.WaitForExit(300000)) { $p.Kill() }
+            for ($i = 0; $i -lt 60 -and -not (Test-Path "$out\results.json"); $i++) { Start-Sleep 2 }
+            if (-not (Test-Path "$out\results.json")) { Write-Host "$name produced no results"; return @("no results") }
+            $r = Get-Content "$out\results.json" -Raw | ConvertFrom-Json
+            Write-Host "$name : $($r.passed) passed, $($r.failed) failed"
+            Get-Content "$out\selftest.log" | Select-String '^FAIL' | ForEach-Object { Write-Host $_ }
+            return @($r.results | Where-Object { -not $_.ok } | ForEach-Object { $_.name })
+          }
+          $plain = Test-Run "$PWD\bin\Release\net48\CopyVista.exe" "plain"
+          $packaged = Test-Run "$env:LOCALAPPDATA\Microsoft\WindowsApps\CopyVista.exe" "packaged"
+          $new = @($packaged | Where-Object { $plain -notcontains $_ })
+          if ($new) { throw "Fails only when packaged: $($new -join '; ')" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: selftest
+          path: selftest-*/*.log

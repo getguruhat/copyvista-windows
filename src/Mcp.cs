@@ -177,7 +177,7 @@ namespace CopyVista
         static bool EnsureAppRunning()
         {
             if (AppRunning()) return true;
-            try { Process.Start(new ProcessStartInfo(Assembly.GetExecutingAssembly().Location) { UseShellExecute = false }); } catch { return false; }
+            try { Process.Start(new ProcessStartInfo(StorePackage.Packaged ? StorePackage.ExecutablePath : Assembly.GetExecutingAssembly().Location) { UseShellExecute = false }); } catch { return false; }
             var end = DateTime.UtcNow.AddSeconds(15);
             while (DateTime.UtcNow < end) { if (AppRunning()) { Thread.Sleep(1500); return true; } Thread.Sleep(250); }
             return false;

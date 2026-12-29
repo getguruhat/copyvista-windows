@@ -118,7 +118,7 @@ namespace CopyVista
         /// <summary>Looks for a newer release. A background check respects the "Check for updates automatically" switch and stays quiet on failure.</summary>
         public async void CheckUpdate(bool manual)
         {
-            if (!manual && !Prefs.Bool("autoUpdate")) return;
+            if (StorePackage.Packaged || (!manual && !Prefs.Bool("autoUpdate"))) return; // the Store updates its own copy
             if (manual) { AppInfo.UpdateStatus = "Checking…"; Refresh(); }
             try
             {

@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  MSIX package for the Microsoft Store. The Store signs the package when it publishes it.
+  Identity Name, Publisher and PublisherDisplayName must match Partner Center's
+  Product management > Product identity page for CopyVista (Store ID 9PKC6NJNZ7H4).
+  The build fills in Version from CopyVista.csproj.
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap3 uap10 desktop rescap">
+  <!-- neutral: the exe is AnyCPU, so it runs natively on x64 and Arm64. -->
+  <Identity Name="GuruHat.CopyVista" Publisher="CN=05CD3C36-E7B1-44AF-9610-697D5FFE04B6" Version="0.0.0.0" ProcessorArchitecture="neutral" />
+  <Properties>
+    <DisplayName>CopyVista</DisplayName>
+    <PublisherDisplayName>GuruHat</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+  <!-- 2004 (19041) is the first Windows 10 release that passes parameters to a startup task. -->
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+  <Applications>
+    <Application Id="CopyVista" Executable="CopyVista.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="CopyVista"
+        Description="Capture your screen, mark it up, and save it with a name based on what is in it."
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png" />
+      <Extensions>
+        <!-- "Open CopyVista at login". Off until the user turns it on. -->
+        <desktop:Extension Category="windows.startupTask" Executable="CopyVista.exe" EntryPoint="Windows.FullTrustApplication" uap10:Parameters="--login">
+          <desktop:StartupTask TaskId="CopyVistaStartup" Enabled="false" DisplayName="CopyVista" />
+        </desktop:Extension>
+        <!-- %LOCALAPPDATA%\Microsoft\WindowsApps\CopyVista.exe, the path Copy for Claude Code
+             and Copy for Codex use, because the install folder changes with every update. -->
+        <uap3:Extension Category="windows.appExecutionAlias" Executable="CopyVista.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap3:AppExecutionAlias>
+            <desktop:ExecutionAlias Alias="CopyVista.exe" />
+          </uap3:AppExecutionAlias>
+        </uap3:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

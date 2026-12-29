@@ -16,10 +16,15 @@ namespace CopyVista
         const string Key = @"Software\Microsoft\Windows\CurrentVersion\Run";
         public static bool Enabled
         {
-            get { using (var k = Registry.CurrentUser.OpenSubKey(Key)) return k != null && k.GetValue("CopyVista") != null; }
+            get
+            {
+                if (StorePackage.Packaged) return StorePackage.StartupEnabled;
+                using (var k = Registry.CurrentUser.OpenSubKey(Key)) return k != null && k.GetValue("CopyVista") != null;
+            }
         }
         public static void Set(bool on)
         {
+            if (StorePackage.Packaged) { StorePackage.StartupEnabled = on; return; }
             using (var k = Registry.CurrentUser.CreateSubKey(Key))
             {
                 if (on) k.SetValue("CopyVista", "\"" + Application.ExecutablePath + "\" --login");
@@ -279,7 +284,7 @@ namespace CopyVista
             var t = ui.T; bool tray = Prefs.Bool("showMenuBarIcon");
             y += ui.ToggleCard(x, y, w, "Show in system tray", tray ? "Click the icon to open the panel." : "Off: open CopyVista from the Start menu to show its panel. " + AppInfo.Hotkey + " still captures.", tray, () => Prefs.Set("showMenuBarIcon", !tray)) + 10;
             y += ui.ToggleCard(x, y, w, "Open CopyVista at login", "Capture with " + AppInfo.Hotkey + " any time.", Startup.Enabled, () => { Startup.Set(!Startup.Enabled); Fit(); }) + 10;
-            y += ui.ToggleCard(x, y, w, "Check for updates automatically", "Looks for a new version when CopyVista starts and every few hours. Updates are verified before they install.", Prefs.Bool("autoUpdate"), () => Prefs.Set("autoUpdate", !Prefs.Bool("autoUpdate"))) + 10;
+            if (!StorePackage.Packaged) y += ui.ToggleCard(x, y, w, "Check for updates automatically", "Looks for a new version when CopyVista starts and every few hours. Updates are verified before they install.", Prefs.Bool("autoUpdate"), () => Prefs.Set("autoUpdate", !Prefs.Bool("autoUpdate"))) + 10;
             float nh = ui.Measure("Windows doesn't ask for permission to capture the screen. Nothing leaves your PC.", Fonts.Get(11), w - 24).Height - 2;
             float h = 12 + 17 + 6 + nh + 12;
             ui.Card(x, y, w, h);
@@ -358,7 +363,7 @@ namespace CopyVista
             return h;
         }
 
-        string McpCommand() { return "\"" + Application.ExecutablePath + "\" --mcp"; }
+        string McpCommand() { return "\"" + StorePackage.ExecutablePath + "\" --mcp"; }
 
         float AiTools(Ui ui, float x, float y, float w)
         {
@@ -435,7 +440,8 @@ namespace CopyVista
             else if (!string.IsNullOrEmpty(AppInfo.UpdateStatus)) ui.Text(AppInfo.UpdateStatus, Fonts.Get(12), t.Secondary, x, cy, w, StringAlignment.Center);
             cy += 22;
             float bw = ui.Measure("Check for updates", Fonts.Semi(12)).Width + 20;
-            ui.Tint(x + (w - bw) / 2, cy, "Check for updates", t.Accent, () => { if (OnCheckUpdate != null) OnCheckUpdate(); });
+            if (StorePackage.Packaged) ui.Text("Updates come from the Microsoft Store.", Fonts.Get(12), t.Secondary, x, cy, w, StringAlignment.Center);
+            else ui.Tint(x + (w - bw) / 2, cy, "Check for updates", t.Accent, () => { if (OnCheckUpdate != null) OnCheckUpdate(); });
             y += h + 10;
             y += Info(ui, x, y, w, "Free and private", "Free and open source (MIT). Screenshots are read and named on this PC by Windows' built-in text recognition. No accounts, no cloud, no analytics.") + 10;
             ui.Card(x, y, w, 56);
