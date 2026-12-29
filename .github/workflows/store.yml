@@ -86,6 +86,8 @@ jobs:
             return @($r.results | Where-Object { -not $_.ok } | ForEach-Object { $_.name })
           }
           $plain = Test-Run "$PWD\bin\Release\net48\CopyVista.exe" "plain"
+          # Each run starts with no saved settings or search index, or the second would find the first one's screenshots.
+          Remove-Item "$env:APPDATA\CopyVista" -Recurse -Force -ErrorAction SilentlyContinue
           $packaged = Test-Run "$env:LOCALAPPDATA\Microsoft\WindowsApps\CopyVista.exe" "packaged"
           $new = @($packaged | Where-Object { $plain -notcontains $_ })
           if ($new) { throw "Fails only when packaged: $($new -join '; ')" }
