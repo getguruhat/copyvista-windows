@@ -4,6 +4,16 @@ The same app as the earlier Electron version (kept under the `electron-v1` tag),
 
 **Capture it. Mark it up. Find it later.** Press **Ctrl+Shift+2**, drag over anything, draw on it, then copy or save. Windows' built-in text recognition names the file and picks its folder.
 
+**[Download for Windows 10 and 11](https://github.com/getguruhat/copyvista-windows/releases/latest)** · [Website](https://guruhat.com/apps/copyvista/?ref=github) · [Mac version](https://github.com/getguruhat/copyvista-macos)
+
+Free and open source. The installer isn't signed yet, so if Windows SmartScreen warns you, click **More info**, then **Run anyway**.
+
+![Marking up a capture](docs/capture.png)
+
+![Magnifying a detail and pixelating an email address](docs/private.png)
+
+![Settings for Claude Code, Codex and other MCP apps](docs/ai-tools.png)
+
 ## Features
 
 - Capture overlay on every display, with selection handles, rectangle, ellipse, arrow, line, pen, marker, text, **magnifier** and **pixelate**, eight colours, stroke sizes (wheel or `[` `]`), Shift constraints, **aspect ratios** (1:1, 4:5, 3:4, 9:16, 16:9), Copy / Save / Undo / Esc.
