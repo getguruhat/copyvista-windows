@@ -283,7 +283,7 @@ namespace CopyVista
             lock (Gate)
             {
                 if (script != null && File.Exists(script)) return script;
-                var dir = Path.Combine(Prefs.DataDir, "bin"); Directory.CreateDirectory(dir);
+                var dir = StorePackage.SharedDir("bin", Path.Combine(Prefs.DataDir, "bin"));
                 var path = Path.Combine(dir, "ocr.ps1");
                 using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("ocr.ps1"))
                 using (var r = new StreamReader(s, Encoding.UTF8))
@@ -295,7 +295,7 @@ namespace CopyVista
             }
         }
 
-        public static string TempFile(string ext) { return Path.Combine(Path.GetTempPath(), "copyvista-" + Guid.NewGuid().ToString("N").Substring(0, 12) + "." + ext); }
+        public static string TempFile(string ext) { return Path.Combine(StorePackage.SharedDir("temp", Path.GetTempPath()), "copyvista-" + Guid.NewGuid().ToString("N").Substring(0, 12) + "." + ext); }
 
         /// <summary>Never throws; Lines is empty and Error set on failure.</summary>
         public static async Task<Result> RecognizeFile(string pngPath)

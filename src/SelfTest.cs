@@ -595,6 +595,50 @@ namespace CopyVista
                 return new Dictionary<string, object> { { "text", text.Replace("\r", "").Split('\n').Take(3).ToList() } };
             });
 
+            await T("e2e: pixelated text is absent from the index, the file name, search and the saved picture", async () =>
+            {
+                var secretPage = new Form { FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.Manual, Location = new Point(40, 40), Size = new Size(P(900), P(520)), TopMost = true, BackColor = Color.White };
+                Func<string, float, int, Label> line = (text, size, y) => { var l = new Label { AutoSize = true, Text = text, Font = new Font("Segoe UI", size), Location = new Point(30, P(y)) }; secretPage.Controls.Add(l); return l; };
+                var secrets = new[] { line("Zebulon Quarterly Merger Codename", 30f, 30), line("password walrus 8821 for the marigold account", 16f, 130) };
+                line("Acme invoice 4821 total due", 22f, 420);
+                var words = new[] { "zebulon", "merger", "codename", "walrus", "8821", "marigold" };
+                Func<string, string[]> found = text => words.Where(w => text.IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0).ToArray();
+                secretPage.Show(); secretPage.Activate(); await Task.Delay(1200);
+                try
+                {
+                    Func<OverlayForm, Label, Rectangle> on = (ov, l) => { var r = l.RectangleToScreen(l.ClientRectangle); r.Offset(-ov.Display.Bounds.X, -ov.Display.Bounds.Y); return r; };
+                    Func<OverlayForm, Task> select = async ov => { var r = secretPage.Bounds; r.Offset(-ov.Display.Bounds.X, -ov.Display.Bounds.Y); ov.SimDrag(r.Left + 2, r.Top + 2, r.Right - 2, r.Bottom - 2); await Task.Delay(100); };
+
+                    // Control: without pixelation every private word is read, so the checks below mean something.
+                    Clipboard.Clear();
+                    var c = await OpenOverlay(app); await select(c); Assert(c.ClickButton("copytext"), "copy text"); await c.CopyTextTask;
+                    var control = await WaitFor(() => Clipboard.ContainsText() ? Clipboard.GetText() : null, "control text");
+                    Assert(found(control).Length == words.Length, "control read only: " + control);
+                    await WaitUntil(() => app.Overlays.Count == 0, "overlay to close");
+
+                    var before = new HashSet<string>(Index.Load().Select(e => e.Id));
+                    var v = await OpenOverlay(app); await select(v);
+                    Assert(v.ClickButton("pixelate"), "pixelate");
+                    foreach (var l in secrets) { var r = on(v, l); v.SimDrag(r.Left, r.Top, r.Right, r.Bottom); }
+                    // A magnifier over pixelated text must not bring it back.
+                    Assert(v.ClickButton("magnifier"), "magnifier");
+                    var d = on(v, secrets[1]); v.SimDrag(d.Left + P(60), d.Top, d.Left + P(280), d.Bottom);
+                    Assert(Convert.ToInt32(v.State()["annotations"]) == 3, "expected 3 annotations");
+                    using (var b = v.Screenshot()) SavePng("e2e-pixelate.png", b);
+                    Assert(v.ClickButton("save"), "save");
+                    var entry = await WaitFor(() => Index.Load().FirstOrDefault(e => !before.Contains(e.Id)), "index entry", 40000);
+
+                    Assert(entry.Text.Contains("4821"), "public text is still indexed: " + entry.Text);
+                    Assert(found(entry.Text).Length == 0, "private text in the index: " + entry.Text);
+                    Assert(found(entry.Path.Substring(shots.Length) + " " + entry.Name + " " + entry.Category).Length == 0, "private text in the name: " + entry.Path);
+                    foreach (var w in words) Assert(Index.Search(new List<Index.Entry> { entry }, w, null, null, null, 5).Count == 0, "search finds " + w);
+                    var picture = Ocr.TextOf(await Ocr.RecognizeFile(entry.Path));
+                    Assert(found(picture).Length == 0, "private text readable in the saved picture: " + picture);
+                    return new Dictionary<string, object> { { "name", entry.Name }, { "indexedText", entry.Text.Split('\n').ToList() } };
+                }
+                finally { secretPage.Close(); secretPage.Dispose(); }
+            });
+
             await T("e2e: Copy text on an area with no text says so and keeps the overlay open", async () =>
             {
                 var ob = await OpenOverlay(app); var sc = ob.Display.Bounds;

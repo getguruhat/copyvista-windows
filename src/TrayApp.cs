@@ -118,7 +118,7 @@ namespace CopyVista
         /// <summary>Looks for a newer release. A background check respects the "Check for updates automatically" switch and stays quiet on failure.</summary>
         public async void CheckUpdate(bool manual)
         {
-            if (!manual && !Prefs.Bool("autoUpdate")) return;
+            if (StorePackage.Packaged || (!manual && !Prefs.Bool("autoUpdate"))) return; // the Store updates its own copy
             if (manual) { AppInfo.UpdateStatus = "Checking…"; Refresh(); }
             try
             {
@@ -238,7 +238,7 @@ namespace CopyVista
                 if (requestId != null) Requests.WriteResponse(requestId, new Dictionary<string, object> { { "status", "cancelled" } });
                 return;
             }
-            using (r.Annotated) using (r.Clean)
+            using (r.Annotated) using (r.Readable)
             {
                 if (r.Action == OverlayAction.Copy)
                 {
@@ -251,7 +251,7 @@ namespace CopyVista
                 try
                 {
                     var png = Gfx.Png(r.Annotated);
-                    var reading = await Ocr.Recognize(Gfx.Png(r.Clean));
+                    var reading = await Ocr.Recognize(Gfx.Png(r.Readable));
                     var text = Ocr.TextOf(reading);
                     string name, category;
                     if (useAI) Namer.Analyze(text, appName, out name, out category); else { name = Saver.TimestampName(); category = null; }
