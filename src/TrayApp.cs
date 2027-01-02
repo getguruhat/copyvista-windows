@@ -238,7 +238,7 @@ namespace CopyVista
                 if (requestId != null) Requests.WriteResponse(requestId, new Dictionary<string, object> { { "status", "cancelled" } });
                 return;
             }
-            using (r.Annotated) using (r.Clean)
+            using (r.Annotated) using (r.Readable)
             {
                 if (r.Action == OverlayAction.Copy)
                 {
@@ -251,7 +251,7 @@ namespace CopyVista
                 try
                 {
                     var png = Gfx.Png(r.Annotated);
-                    var reading = await Ocr.Recognize(Gfx.Png(r.Clean));
+                    var reading = await Ocr.Recognize(Gfx.Png(r.Readable));
                     var text = Ocr.TextOf(reading);
                     string name, category;
                     if (useAI) Namer.Analyze(text, appName, out name, out category); else { name = Saver.TimestampName(); category = null; }

@@ -11,7 +11,7 @@ namespace CopyVista
 {
     public enum OverlayAction { Cancel, Copy, Save, CopyText }
 
-    public class OverlayResult { public OverlayAction Action; public Bitmap Annotated, Clean; public string Text; }
+    public class OverlayResult { public OverlayAction Action; public Bitmap Annotated, Readable; public string Text; }
 
     /// <summary>One drawn item. Coordinates are overlay pixels, which are also snapshot pixels (the overlay is 1:1 with the screen).</summary>
     public class Ann
@@ -29,7 +29,31 @@ namespace CopyVista
             return r;
         }
 
-        public void Draw(Graphics g, Bitmap src)
+        // Magnifier only: where the zoomed copy is drawn.
+        RectangleF Inset { get { var a = Rect; return new RectangleF(a.X + a.Width / 2 - a.Width * Zoom / 2, a.Y + a.Height / 2 - a.Height * Zoom / 2, a.Width * Zoom, a.Height * Zoom); } }
+
+        /// <summary>Every area whose content the pixelate tool hid, as pixelate annotations.</summary>
+        public static List<Ann> Hidden(IList<Ann> all)
+        {
+            var hidden = new List<Ann>();
+            for (int i = 0; i < all.Count; i++)
+            {
+                var a = all[i]; if (a.Kind != "pixelate") continue;
+                hidden.Add(a);
+                // Pixelating a magnified copy hides that detail from the picture, so hide it at its source too.
+                foreach (var m in all.Take(i).Where(x => x.Kind == "magnifier"))
+                {
+                    var seen = RectangleF.Intersect(a.Rect, m.Inset); if (seen.Width <= 0 || seen.Height <= 0) continue;
+                    RectangleF area = m.Rect, inset = m.Inset;
+                    var s = new PointF(area.X + area.Width / 2 + (seen.X - inset.X - inset.Width / 2) / m.Zoom, area.Y + area.Height / 2 + (seen.Y - inset.Y - inset.Height / 2) / m.Zoom);
+                    hidden.Add(new Ann { Kind = "pixelate", Color = a.Color, Units = a.Units, Ds = a.Ds, S = s, E = new PointF(s.X + seen.Width / m.Zoom, s.Y + seen.Height / m.Zoom) });
+                }
+            }
+            return hidden;
+        }
+
+        /// <summary>`all` is the whole drawing, so a magnifier can leave out what was pixelated.</summary>
+        public void Draw(Graphics g, Bitmap src, IList<Ann> all)
         {
             var st = g.Save();
             Gfx.Smooth(g);
@@ -47,7 +71,7 @@ namespace CopyVista
                         if (Points.Count > 1)
                             using (var mp = new Pen(Color.FromArgb(102, Color), Width * 4) { LineJoin = LineJoin.Round, StartCap = LineCap.Flat, EndCap = LineCap.Flat }) g.DrawLines(mp, Points.ToArray());
                         break;
-                    case "magnifier": DrawMagnifier(g, src); break;
+                    case "magnifier": DrawMagnifier(g, src, Hidden(all)); break;
                     case "pixelate": DrawPixelate(g, src); break;
                     case "text":
                         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
@@ -75,10 +99,10 @@ namespace CopyVista
         }
 
         // The dragged rectangle is the area to magnify; the zoomed copy is drawn over it, centred, in a rounded frame.
-        void DrawMagnifier(Graphics g, Bitmap src)
+        void DrawMagnifier(Graphics g, Bitmap src, List<Ann> hidden)
         {
             var area = Rect; if (area.Width <= 2 || area.Height <= 2) return;
-            var inset = new RectangleF(area.X + area.Width / 2 - area.Width * Zoom / 2, area.Y + area.Height / 2 - area.Height * Zoom / 2, area.Width * Zoom, area.Height * Zoom);
+            var inset = Inset;
             var c = Crop(area, src); if (c.Width <= 0 || c.Height <= 0) return;
             float r = Math.Min(14 * Ds, Math.Min(inset.Width, inset.Height) / 5);
             for (int i = 6; i >= 1; i--) // soft shadow
@@ -88,7 +112,26 @@ namespace CopyVista
                 g.FillPath(Brushes.White, p);
                 var st = g.Save(); g.SetClip(p, CombineMode.Intersect);
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.Half;
-                g.DrawImage(src, Rectangle.Round(inset), c, GraphicsUnit.Pixel);
+                var covers = hidden.Where(h => RectangleF.Inflate(h.Rect, 1, 1).IntersectsWith(c)).ToList();
+                if (covers.Count == 0) g.DrawImage(src, Rectangle.Round(inset), c, GraphicsUnit.Pixel);
+                else
+                    // The magnifier copies from the screen snapshot, so pixelated areas are pixelated in the copy too.
+                    using (var copy = new Bitmap(c.Width, c.Height, PixelFormat.Format32bppArgb))
+                    using (var wrap = new ImageAttributes())
+                    {
+                        using (var cg = Graphics.FromImage(copy))
+                        {
+                            cg.DrawImage(src, new Rectangle(0, 0, c.Width, c.Height), c, GraphicsUnit.Pixel);
+                            cg.TranslateTransform(-c.X, -c.Y);
+                            foreach (var h in covers)
+                            {
+                                var r2 = RectangleF.Inflate(h.Rect, 1, 1);
+                                new Ann { Kind = "pixelate", Units = h.Units, Ds = h.Ds, S = r2.Location, E = new PointF(r2.Right, r2.Bottom) }.DrawPixelate(cg, src);
+                            }
+                        }
+                        wrap.SetWrapMode(WrapMode.TileFlipXY);
+                        g.DrawImage(copy, Rectangle.Round(inset), 0, 0, c.Width, c.Height, GraphicsUnit.Pixel, wrap);
+                    }
                 g.Restore(st);
                 using (var bp = new Pen(Color, Math.Max(2 * Ds, Width))) g.DrawPath(bp, p);
             }
@@ -212,10 +255,10 @@ namespace CopyVista
             }
             var st = g.Save(); g.SetClip(sel);
             if (cutout != null) { Checker(g, sel); g.InterpolationMode = InterpolationMode.NearestNeighbor; g.DrawImage(cutout, cutoutRect); g.InterpolationMode = InterpolationMode.HighQualityBicubic; }
-            foreach (var a in anns) a.Draw(g, snap);
+            foreach (var a in anns) a.Draw(g, snap, anns);
             if (cur != null)
             {
-                cur.Draw(g, snap);
+                cur.Draw(g, snap, anns);
                 if (cur.Kind == "magnifier" || cur.Kind == "pixelate")
                     using (var dp = new Pen(Color.White, 1.5f) { DashPattern = new[] { 4f, 3f } }) { var o = cur.Rect; g.DrawRectangle(dp, o.X, o.Y, o.Width, o.Height); }
             }
@@ -247,7 +290,7 @@ namespace CopyVista
         void DrawTextEditor(Graphics g)
         {
             var a = textAnn;
-            a.Draw(g, snap);
+            a.Draw(g, snap, anns);
             using (var f = new Font(Fonts.FamilyName, a.FontPx, FontStyle.Bold, GraphicsUnit.Pixel))
             {
                 var lines = a.Text.Split('\n'); var last = lines[lines.Length - 1];
@@ -777,8 +820,26 @@ namespace CopyVista
                 if (annotated)
                 {
                     g.TranslateTransform(-r.X, -r.Y);
-                    foreach (var a in anns) a.Draw(g, snap);
+                    foreach (var a in anns) a.Draw(g, snap, anns);
                 }
+            }
+            return b;
+        }
+
+        /// <summary>The only picture naming and the search index may read: no annotations to get in the way of text
+        /// recognition, and nothing the saved picture hides by pixelating or cutting out. Pixelated areas are painted
+        /// solid, because text recognition can sometimes read through a mosaic.</summary>
+        Bitmap RenderReadable()
+        {
+            var r = Rectangle.Intersect(Rectangle.Round(sel), new Rectangle(0, 0, snap.Width, snap.Height));
+            var b = new Bitmap(Math.Max(1, r.Width), Math.Max(1, r.Height), PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(b))
+            {
+                g.Clear(Color.White);
+                if (cutout != null && cutoutRect == r) g.DrawImage(cutout, 0, 0, r.Width, r.Height);
+                else g.DrawImage(snap, new Rectangle(0, 0, r.Width, r.Height), r, GraphicsUnit.Pixel);
+                g.TranslateTransform(-r.X, -r.Y);
+                foreach (var h in Ann.Hidden(anns)) g.FillRectangle(Brushes.Black, Rectangle.Inflate(Rectangle.Round(h.Rect), 1, 1));
             }
             return b;
         }
@@ -787,7 +848,7 @@ namespace CopyVista
         {
             CommitText();
             var res = new OverlayResult { Action = action };
-            if (action != OverlayAction.Cancel && phase == Phase.Editing) { res.Annotated = Render(true); res.Clean = Render(false); }
+            if (action != OverlayAction.Cancel && phase == Phase.Editing) { res.Annotated = Render(true); res.Readable = RenderReadable(); }
             else res.Action = OverlayAction.Cancel;
             var h = Finished; if (h != null) h(res);
         }
